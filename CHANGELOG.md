@@ -8,6 +8,9 @@ This document is formatted according to the principles of [Keep A CHANGELOG](htt
 
 ## Unreleased
 
+### Added
+- Opt-in feature and rule grouping for Go scenario subtests ([#765](https://github.com/cucumber/godog/issues/765)).
+
 ## [v0.16.0]
 
 ### Changed
