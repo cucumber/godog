@@ -69,6 +69,12 @@ type Options struct {
 	// TestingT runs scenarios as subtests.
 	TestingT *testing.T
 
+	// NestSubtests groups scenario subtests under their Gherkin feature and,
+	// where present, rule. It has no effect unless TestingT is set.
+	// Concurrency applies within each group; when randomizing, groups follow
+	// the first scenario picked from each group.
+	NestSubtests bool
+
 	// FeatureContents allows passing in each feature manually
 	// where the contents of each feature is stored as a byte slice
 	// in a map entry

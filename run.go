@@ -44,6 +44,7 @@ type runner struct {
 
 	defaultContext context.Context
 	testingT       *testing.T
+	nestSubtests   bool
 
 	features []*models.Feature
 
@@ -84,75 +85,94 @@ func (r *runner) concurrent(rate int) (failed bool) {
 		f()
 	}
 
-	queue := make(chan int, rate)
+	queue := make(chan struct{}, rate)
+	wait := func() {
+		for i := 0; i < rate; i++ {
+			queue <- struct{}{}
+		}
+		for i := 0; i < rate; i++ {
+			<-queue
+		}
+	}
 	for _, ft := range r.features {
 		pickles := make([]*messages.Pickle, len(ft.Pickles))
 		if r.randomSeed != 0 {
 			r := rand.New(rand.NewSource(r.randomSeed))
-			perm := r.Perm(len(ft.Pickles))
-			for i, v := range perm {
+			for i, v := range r.Perm(len(ft.Pickles)) {
 				pickles[v] = ft.Pickles[i]
 			}
 		} else {
 			copy(pickles, ft.Pickles)
 		}
 
-		for i, p := range pickles {
-			pickle := *p
-
-			queue <- i // reserve space in queue
-
-			if i == 0 {
-				r.fmt.Feature(ft.GherkinDocument, ft.Uri, ft.Content)
-			}
-
-			runPickle := func(fail *bool, pickle *messages.Pickle) {
-				defer func() {
-					<-queue // free a space in queue
-				}()
-
-				if r.stopOnFailure && *fail {
-					return
+		reportFeature := true
+		runPickles := func(parent *testing.T, group []*messages.Pickle) {
+			for _, p := range group {
+				pickle := *p
+				queue <- struct{}{} // reserve a slot
+				if reportFeature {
+					r.fmt.Feature(ft.GherkinDocument, ft.Uri, ft.Content)
+					reportFeature = false
 				}
+				runPickle := func() {
+					defer func() { <-queue }()
 
-				// Copy base suite.
-				suite := *testSuiteContext.suite
-				if rate > 1 {
-					// if running concurrently, only print at end of scenario to keep
-					// scenario logs segregated
-					ffmt := ifmt.WrapOnFlush(testSuiteContext.suite.fmt)
-					suite.fmt = ffmt
-					defer ffmt.Flush()
+					if r.stopOnFailure {
+						copyLock.Lock()
+						stopped := failed
+						copyLock.Unlock()
+						if stopped {
+							return
+						}
+					}
+
+					suite := *testSuiteContext.suite
+					suite.testingT = parent
+					if rate > 1 {
+						// Keep concurrent scenario logs together.
+						ffmt := ifmt.WrapOnFlush(suite.fmt)
+						suite.fmt = ffmt
+						defer ffmt.Flush()
+					}
+					if r.scenarioInitializer != nil {
+						r.scenarioInitializer(&ScenarioContext{suite: &suite})
+					}
+					if suite.shouldFail(suite.runPickle(&pickle)) {
+						copyLock.Lock()
+						failed = true
+						copyLock.Unlock()
+					}
 				}
-
-				if r.scenarioInitializer != nil {
-					sc := ScenarioContext{suite: &suite}
-					r.scenarioInitializer(&sc)
+				if rate == 1 {
+					// Keep the original stack when running serially.
+					runPickle()
+				} else {
+					go runPickle()
 				}
-
-				err := suite.runPickle(pickle)
-				if suite.shouldFail(err) {
-					copyLock.Lock()
-					*fail = true
-					copyLock.Unlock()
-				}
-			}
-
-			if rate == 1 {
-				// Running within the same goroutine for concurrency 1
-				// to preserve original stacks and simplify debugging.
-				runPickle(&failed, &pickle)
-			} else {
-				go runPickle(&failed, &pickle)
 			}
 		}
-	}
 
-	// wait until last are processed
-	for i := 0; i < rate; i++ {
-		queue <- i
-	}
+		if !r.nestSubtests || r.testingT == nil || ft.Feature == nil || len(pickles) == 0 {
+			runPickles(r.testingT, pickles)
+			continue
+		}
 
+		r.testingT.Run(ft.Feature.Keyword+": "+ft.Feature.Name, func(t *testing.T) {
+			for _, group := range groupPicklesByRule(ft, pickles) {
+				if group.rule == nil {
+					runPickles(t, group.pickles)
+					wait()
+				} else {
+					// No worker can keep using a rule's parent test after it returns.
+					t.Run(group.rule.Keyword+": "+group.rule.Name, func(t *testing.T) {
+						runPickles(t, group.pickles)
+						wait()
+					})
+				}
+			}
+		})
+	}
+	wait()
 	close(queue)
 
 	// run after suite handlers
@@ -163,6 +183,31 @@ func (r *runner) concurrent(rate int) (failed bool) {
 	// print summary
 	r.fmt.Summary()
 	return
+}
+
+type pickleGroup struct {
+	rule    *messages.Rule
+	pickles []*messages.Pickle
+}
+
+// Keep groups in first-seen order and preserve scenario order within each group.
+func groupPicklesByRule(ft *models.Feature, pickles []*messages.Pickle) []pickleGroup {
+	var groups []pickleGroup
+	indices := make(map[*messages.Rule]int)
+	for _, pickle := range pickles {
+		var rule *messages.Rule
+		if len(pickle.AstNodeIds) > 0 {
+			rule = ft.FindRule(pickle.AstNodeIds[0])
+		}
+		i, ok := indices[rule]
+		if !ok {
+			i = len(groups)
+			indices[rule] = i
+			groups = append(groups, pickleGroup{rule: rule})
+		}
+		groups[i].pickles = append(groups[i].pickles, pickle)
+	}
+	return groups
 }
 
 func runWithOptions(suiteName string, runner runner, opt Options) int {
@@ -283,6 +328,7 @@ func runWithOptions(suiteName string, runner runner, opt Options) int {
 	runner.strict = opt.Strict
 	runner.defaultContext = opt.DefaultContext
 	runner.testingT = opt.TestingT
+	runner.nestSubtests = opt.NestSubtests
 
 	// store chosen seed in environment, so it could be seen in formatter summary report
 	os.Setenv("GODOG_SEED", strconv.FormatInt(runner.randomSeed, 10))

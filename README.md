@@ -249,6 +249,10 @@ func InitializeScenario(sc *godog.ScenarioContext) {
 }
 ```
 
+Set `NestSubtests: true` alongside `TestingT` to group scenario subtests by
+feature and rule. The default keeps the flat scenario names. In nested mode,
+`Concurrency` runs scenarios concurrently within a group, not across groups.
+
 In this example, we are using `context.Context` to pass the state between the steps. 
 Every scenario starts with an empty context and then steps and hooks can add relevant information to it.
 Instrumented context is chained through the steps and hooks and is safe to use when multiple scenarios are running concurrently.
