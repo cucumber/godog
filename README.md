@@ -592,8 +592,8 @@ status := godog.TestSuite{
   the number of runs in flight (0 is no limit in repeat mode), when the limit is reached the starts are delayed.
 * The shared steps must be safe for concurrent use, and any state that belongs to a single run must be kept in
   `context.Context` (set it up in a `Before` hook), not in variables captured by `ScenarioInitializer`.
-* Formatters, `TestingT`, `StopOnFailure` and `Randomize` are not used in repeat mode, use `OnResult` to get the results.
-  `Options.Format` must still be valid. `Run` returns 1 if any run failed.
+* Formatters (`Options.Format` is ignored), `TestingT`, `StopOnFailure` and `Randomize` are not used in repeat mode,
+  use `OnResult` to get the results. `Run` returns 1 if any run failed.
 * `OnResult` also works in regular runs, so the same results can be collected there.
 
 See a complete example in [_examples/load](/_examples/load).

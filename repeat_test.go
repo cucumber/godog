@@ -591,3 +591,24 @@ func TestRepeat_ConcurrencyLimitsRunsInFlight(t *testing.T) {
 func TestRepeat_NoConcurrencyIsUnlimited(t *testing.T) {
 	assert.Greater(t, repeatPeak(t, 0, 30), int32(3))
 }
+
+func TestRepeat_FormatIsIgnored(t *testing.T) {
+	for _, format := range []string{"events", "no-such-format", "cucumber:" + t.TempDir() + "/out.json"} {
+		opt := repeatFeature(`
+Feature: f
+  Scenario: s
+    Given a failing step
+`)
+		opt.Format = format
+
+		ts := TestSuite{
+			ScenarioInitializer: func(sc *ScenarioContext) {
+				sc.Step(`^a failing step$`, func() error { return errors.New("boom") })
+			},
+			Options: opt,
+		}
+
+		_, code := repeat(ts, closedLoop(context.Background(), 1, 1), nil)
+		assert.Equal(t, exitFailure, code, format)
+	}
+}

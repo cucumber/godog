@@ -50,8 +50,8 @@ type runner struct {
 	testSuiteInitializer testSuiteInitializer
 	scenarioInitializer  scenarioInitializer
 
-	pacer    func() bool
-	onResult func(ScenarioResult)
+	repeatPacer func() bool
+	onResult    func(ScenarioResult)
 
 	storage *storage.Storage
 	fmt     Formatter
@@ -186,7 +186,15 @@ func runWithOptions(suiteName string, runner runner, opt Options) int {
 
 	multiFmt := ifmt.MultiFormatter{}
 
-	for _, formatter := range strings.Split(opt.Format, ",") {
+	var formats []string
+
+	if runner.repeatPacer != nil {
+		opt.Format = "" // No formatters in repeat mode, results are delivered to OnResult.
+	} else {
+		formats = strings.Split(opt.Format, ",")
+	}
+
+	for _, formatter := range formats {
 		out := output
 		formatterParts := strings.SplitN(formatter, ":", 2)
 
@@ -298,7 +306,7 @@ func runWithOptions(suiteName string, runner runner, opt Options) int {
 
 	var failed bool
 
-	if runner.pacer != nil {
+	if runner.repeatPacer != nil {
 		var err error
 
 		if failed, err = runner.repeat(repeatConcurrency); err != nil {
@@ -401,11 +409,11 @@ func (ts TestSuite) Run() int {
 	r := runner{
 		testSuiteInitializer: ts.TestSuiteInitializer,
 		scenarioInitializer:  ts.ScenarioInitializer,
-		pacer:                ts.RepeatPacer,
+		repeatPacer:          ts.RepeatPacer,
 		onResult:             ts.OnResult,
 	}
 	opt := *ts.Options
-	if r.pacer != nil {
+	if r.repeatPacer != nil {
 		opt.ShowStepDefinitions = false
 	}
 	return runWithOptions(ts.Name, r, opt)

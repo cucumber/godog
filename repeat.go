@@ -96,7 +96,7 @@ func (r *runner) repeat(concurrency int) (failed bool, err error) {
 			sem <- struct{}{}
 		}
 
-		if !r.pacer() {
+		if !r.repeatPacer() {
 			if sem != nil {
 				<-sem
 			}
