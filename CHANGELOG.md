@@ -11,6 +11,9 @@ This document is formatted according to the principles of [Keep A CHANGELOG](htt
 ### Added
 - Add load testing (repeat mode) - ([781](https://github.com/cucumber/godog/pull/781) - [vearutop](https://github.com/vearutop))
 
+### Fixed
+- fix: Add stable sorting for test-internal IDs - ([775](https://github.com/cucumber/godog/pull/775) - [MM53](https://github.com/MM53))
+
 ## [v0.16.0]
 
 ### Changed
