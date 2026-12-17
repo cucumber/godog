@@ -404,7 +404,11 @@ func (ts TestSuite) Run() int {
 		pacer:                ts.RepeatPacer,
 		onResult:             ts.OnResult,
 	}
-	return runWithOptions(ts.Name, r, *ts.Options)
+	opt := *ts.Options
+	if r.pacer != nil {
+		opt.ShowStepDefinitions = false
+	}
+	return runWithOptions(ts.Name, r, opt)
 }
 
 // RetrieveFeatures will parse and return the features based on test suite option
