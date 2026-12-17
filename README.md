@@ -565,6 +565,39 @@ In order to support concurrency well, you should reset the state and isolate eac
 
 It is also useful to randomize the order of scenario execution, which you can now do with `--random` command option or `godog.Options.Randomize` setting.
 
+## Load testing (repeat mode)
+
+A suite can also run its scenarios over and over, for example to use a scenario as a load test. Features are parsed
+once, `TestSuiteInitializer` and `ScenarioInitializer` are called once, so steps and hooks are registered once and
+shared by all the runs, which makes a run much cheaper than a regular scenario run (step registration and feature parsing are not repeated).
+
+Set `RepeatPacer` of `godog.TestSuite`, it is called before every start and decides when the next run starts:
+it blocks until the start is due and returns `true` to start a run, or `false` to stop. When it stops, the runs in
+flight are finished before `Run` returns.
+
+```go
+status := godog.TestSuite{
+	ScenarioInitializer: InitializeScenario,
+	Options:             &godog.Options{Paths: []string{"features"}, Format: "progress", Concurrency: 100},
+	RepeatPacer:         limiter.Wait, // For example a rate limit of 500 starts per second, until its context is done.
+	OnResult: func(res godog.ScenarioResult) {
+		// Called for every finished run, concurrently: scenario, duration, failure and results of the steps.
+	},
+}.Run()
+```
+
+* All the selected scenarios are run in turn (in the order of features and scenarios, examples of a scenario outline
+  are separate scenarios), so each of them is started about the same number of times.
+* Rate and concurrency are up to the pacer, it can change them while running. `Options.Concurrency` additionally limits
+  the number of runs in flight (0 is no limit in repeat mode), when the limit is reached the starts are delayed.
+* The shared steps must be safe for concurrent use, and any state that belongs to a single run must be kept in
+  `context.Context` (set it up in a `Before` hook), not in variables captured by `ScenarioInitializer`.
+* Formatters, `TestingT`, `StopOnFailure` and `Randomize` are not used in repeat mode, use `OnResult` to get the results.
+  `Options.Format` must still be valid. `Run` returns 1 if any run failed.
+* `OnResult` also works in regular runs, so the same results can be collected there.
+
+See a complete example in [_examples/load](/_examples/load).
+
 ### Building your own custom formatter
 A simple example can be [found here](/_examples/custom-formatter).
 

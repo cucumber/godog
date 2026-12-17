@@ -50,6 +50,9 @@ type runner struct {
 	testSuiteInitializer testSuiteInitializer
 	scenarioInitializer  scenarioInitializer
 
+	pacer    func() bool
+	onResult func(ScenarioResult)
+
 	storage *storage.Storage
 	fmt     Formatter
 }
@@ -130,8 +133,18 @@ func (r *runner) concurrent(rate int) (failed bool) {
 					r.scenarioInitializer(&sc)
 				}
 
-				err := suite.runPickle(pickle)
-				if suite.shouldFail(err) {
+				var fails bool
+
+				if r.onResult != nil {
+					res := suite.runPickleCollect(pickle, suite.fmt)
+					r.onResult(res)
+
+					fails = res.Failed
+				} else {
+					fails = suite.shouldFail(suite.runPickle(pickle))
+				}
+
+				if fails {
 					copyLock.Lock()
 					*fail = true
 					copyLock.Unlock()
@@ -239,6 +252,9 @@ func runWithOptions(suiteName string, runner runner, opt Options) int {
 		}
 	}
 
+	// In repeat mode no concurrency limit is the default.
+	repeatConcurrency := opt.Concurrency
+
 	if opt.Concurrency < 1 {
 		opt.Concurrency = 1
 	}
@@ -246,23 +262,13 @@ func runWithOptions(suiteName string, runner runner, opt Options) int {
 	runner.fmt = multiFmt.FormatterFunc(suiteName, output)
 	opt.FS = storage.FS{FS: opt.FS}
 
-	if len(opt.FeatureContents) > 0 {
-		features, err := parser.ParseFromBytes(opt.Tags, opt.Dialect, opt.FeatureContents)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return exitOptionError
-		}
-		runner.features = append(runner.features, features...)
+	features, err := parseFeatures(&opt, opt.FS)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return exitOptionError
 	}
 
-	if len(opt.Paths) > 0 {
-		features, err := parser.ParseFeatures(opt.FS, opt.Tags, opt.Dialect, opt.Paths)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return exitOptionError
-		}
-		runner.features = append(runner.features, features...)
-	}
+	runner.features = append(runner.features, features...)
 
 	runner.storage = storage.NewStorage()
 	for _, feat := range runner.features {
@@ -290,7 +296,19 @@ func runWithOptions(suiteName string, runner runner, opt Options) int {
 	_, filename, _, _ := runtime.Caller(1)
 	os.Setenv("GODOG_TESTED_PACKAGE", runsFromPackage(filename))
 
-	failed := runner.concurrent(opt.Concurrency)
+	var failed bool
+
+	if runner.pacer != nil {
+		var err error
+
+		if failed, err = runner.repeat(repeatConcurrency); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+
+			return exitOptionError
+		}
+	} else {
+		failed = runner.concurrent(opt.Concurrency)
+	}
 
 	// @TODO: should prevent from having these
 	os.Setenv("GODOG_SEED", "")
@@ -321,6 +339,33 @@ type TestSuite struct {
 	TestSuiteInitializer func(*TestSuiteContext)
 	ScenarioInitializer  func(*ScenarioContext)
 	Options              *Options
+
+	// RepeatPacer, if set, makes Run repeat the selected scenarios over and over, concurrently, instead of
+	// running every scenario once. This is meant for load tests.
+	//
+	// RepeatPacer is called before every start and decides when the next run starts: it blocks until the start
+	// is due and returns true to start a run, or false to stop starting runs, then the runs in flight are
+	// finished before Run returns. Rate and concurrency are entirely up to the pacer, it can change them while
+	// running (see also Options.Concurrency, it is a limit of runs in flight in repeat mode too, 0 is no limit,
+	// the pacer is called when a slot is free, so a full limit delays starts and lowers the rate). A plain rate limit (for example rate.Limiter.Wait) needs nothing else. A pacer that also
+	// limits concurrency counts the runs itself, OnResult is the place to release a slot.
+	// Stopping on a context is up to the pacer too, Options.DefaultContext is the context of the steps
+	// (it is not cancelled when the pacer stops).
+	//
+	// Features are parsed once. TestSuiteInitializer and ScenarioInitializer are called once, so
+	// the steps and hooks they register are shared by all the runs: anything that is specific to a single
+	// run must live in context.Context (set up by Before scenario hooks), not in the initializers' closures.
+	// Selected scenarios are run in turn. Run returns 1 if any run failed.
+	//
+	// Formatters, TestingT, StopOnFailure, Randomize and ShowStepDefinitions are ignored,
+	// results are delivered to OnResult.
+	RepeatPacer func() bool
+
+	// OnResult, if set, is called for every finished scenario run, in regular and in repeat mode,
+	// from the goroutine that ran it (so concurrently, unless it is a regular run with Concurrency 1).
+	// In repeat mode formatters are not used, so OnResult is the only way to get the results. Nothing about the run is retained by godog after the
+	// callback returns.
+	OnResult func(ScenarioResult)
 }
 
 // Run will execute the test suite.
@@ -353,7 +398,12 @@ func (ts TestSuite) Run() int {
 		return 0
 	}
 
-	r := runner{testSuiteInitializer: ts.TestSuiteInitializer, scenarioInitializer: ts.ScenarioInitializer}
+	r := runner{
+		testSuiteInitializer: ts.TestSuiteInitializer,
+		scenarioInitializer:  ts.ScenarioInitializer,
+		pacer:                ts.RepeatPacer,
+		onResult:             ts.OnResult,
+	}
 	return runWithOptions(ts.Name, r, *ts.Options)
 }
 
@@ -406,4 +456,29 @@ func getDefaultOptions() (*Options, error) {
 	opt.FS = storage.FS{}
 
 	return opt, nil
+}
+
+// parseFeatures parses features from opt.FeatureContents and opt.Paths (in fsys).
+func parseFeatures(opt *Options, fsys fs.FS) ([]*models.Feature, error) {
+	var features []*models.Feature
+
+	if len(opt.FeatureContents) > 0 {
+		f, err := parser.ParseFromBytes(opt.Tags, opt.Dialect, opt.FeatureContents)
+		if err != nil {
+			return nil, err
+		}
+
+		features = append(features, f...)
+	}
+
+	if len(opt.Paths) > 0 {
+		f, err := parser.ParseFeatures(fsys, opt.Tags, opt.Dialect, opt.Paths)
+		if err != nil {
+			return nil, err
+		}
+
+		features = append(features, f...)
+	}
+
+	return features, nil
 }
