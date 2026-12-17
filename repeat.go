@@ -133,8 +133,10 @@ func (s *suite) runPickleCollect(p *Scenario, next Formatter) ScenarioResult {
 	err := s.runPickle(p)
 
 	res.Duration = time.Since(res.Started)
-	res.Err = err
 	res.Failed = s.shouldFail(err)
+	if res.Failed {
+		res.Err = err
+	}
 	res.Steps = rf.steps
 
 	return res
