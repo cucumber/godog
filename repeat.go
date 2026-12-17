@@ -51,12 +51,12 @@ func (r *runner) repeat(concurrency int) (failed bool, err error) {
 		r.testSuiteInitializer(&suiteCtx)
 	}
 
-	if r.scenarioInitializer != nil {
-		r.scenarioInitializer(&ScenarioContext{suite: base})
-	}
-
 	for _, f := range suiteCtx.beforeSuiteHandlers {
 		f()
+	}
+
+	if r.scenarioInitializer != nil {
+		r.scenarioInitializer(&ScenarioContext{suite: base})
 	}
 
 	var (
