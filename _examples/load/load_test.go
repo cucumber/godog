@@ -191,6 +191,10 @@ func TestLoad(t *testing.T) {
 
 	slices.Sort(latencies)
 
+	if len(latencies) == 0 {
+		t.Fatal("no scenarios completed; increase -duration or -rate")
+	}
+
 	pct := func(p float64) time.Duration { return latencies[int(float64(len(latencies)-1)*p)] }
 
 	t.Logf("started %d scenarios in %s (%.0f/s), failed %d", started, *duration, float64(started)/duration.Seconds(), failed)
