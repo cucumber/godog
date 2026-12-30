@@ -221,7 +221,7 @@ Feature: JUnit XML formatter
           <testcase name="simple scenario" status="undefined" time="0">
             <error message="Step pending step: TODO: write pending definition" type="pending"></error>
             <error message="Step undefined" type="undefined"></error>
-            <error message="Step passing step" type="skipped"></error>
+            <skipped message="Step passing step"></skipped>
           </testcase>
         </testsuite>
       </testsuites>

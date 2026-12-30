@@ -27,19 +27,19 @@
   <testsuite name="some scenarios" tests="4" skipped="0" failures="1" errors="2" time="0">
     <testcase name="failing" status="failed" time="0">
       <failure message="Step failing step: step failed"></failure>
-      <error message="Step passing step" type="skipped"></error>
+      <skipped message="Step passing step"></skipped>
     </testcase>
     <testcase name="pending" status="pending" time="0">
       <error message="Step pending step: TODO: write pending definition" type="pending"></error>
-      <error message="Step passing step" type="skipped"></error>
+      <skipped message="Step passing step"></skipped>
     </testcase>
     <testcase name="undefined" status="undefined" time="0">
       <error message="Step undefined" type="undefined"></error>
-      <error message="Step passing step" type="skipped"></error>
+      <skipped message="Step passing step"></skipped>
     </testcase>
     <testcase name="ambiguous" status="ambiguous" time="0">
       <error message="Step ambiguous step" type="ambiguous"></error>
-      <error message="Step passing step" type="skipped"></error>
+      <skipped message="Step passing step"></skipped>
     </testcase>
   </testsuite>
 </testsuites>
