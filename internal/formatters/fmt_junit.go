@@ -163,8 +163,7 @@ func (f *JUnit) buildJUNITPackageSuite() JunitPackageSuite {
 						Message: fmt.Sprintf("Step %s", pickleStep.Text),
 					})
 				case skipped:
-					tc.Error = append(tc.Error, &junitError{
-						Type:    "skipped",
+					tc.Skipped = append(tc.Skipped, &junitSkipped{
 						Message: fmt.Sprintf("Step %s", pickleStep.Text),
 					})
 				case undefined:
@@ -186,6 +185,9 @@ func (f *JUnit) buildJUNITPackageSuite() JunitPackageSuite {
 			case failed.String():
 				ts.Failures++
 				suite.Failures++
+			case skipped.String():
+				ts.Skipped++
+				suite.Skipped++
 			case undefined.String(), pending.String():
 				ts.Errors++
 				suite.Errors++
@@ -213,6 +215,10 @@ type junitError struct {
 	Type    string   `xml:"type,attr"`
 }
 
+type junitSkipped struct {
+	Message string `xml:"message,attr"`
+}
+
 type junitTestCase struct {
 	XMLName xml.Name      `xml:"testcase"`
 	Name    string        `xml:"name,attr"`
@@ -220,6 +226,7 @@ type junitTestCase struct {
 	Time    string        `xml:"time,attr"`
 	Failure *junitFailure `xml:"failure,omitempty"`
 	Error   []*junitError
+	Skipped []*junitSkipped `xml:"skipped,omitempty"`
 }
 
 type junitTestSuite struct {

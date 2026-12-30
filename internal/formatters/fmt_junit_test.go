@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/cucumber/godog"
 )
 
@@ -67,20 +70,45 @@ func Test_JUnitFormatter_StopOnFirstFailure(t *testing.T) {
 		t.Fatalf("Failed to parse XML output: %v", err)
 	}
 
-	// Verify the second test case is marked as skipped when StopOnFirstFailure is enabled
-	if len(stopResult.TestSuites) == 0 || len(stopResult.TestSuites[0].TestCases) < 2 {
-		t.Fatal("Expected at least 2 test cases in the results")
-	}
+	for _, tt := range []struct {
+		name         string
+		result       JunitPackageSuite
+		output       *bytes.Buffer
+		secondStatus string
+		skipped      int
+	}{
+		{"normal", normalResult, &normalBuf, "passed", 0},
+		{"stop on failure", stopResult, &stopBuf, "skipped", 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Log(tt.output.String())
+			root := tt.result
+			require.Len(t, root.TestSuites, 1)
+			suite := root.TestSuites[0]
+			require.Len(t, suite.TestCases, 2)
 
-	// In a normal run, second test case should not be skipped
-	if normalResult.TestSuites[0].TestCases[1].Status == "skipped" {
-		t.Errorf("In normal run, second test case should not be skipped")
-	}
+			// Skipped steps after a failure do not count as skipped test cases.
+			first := suite.TestCases[0]
+			assert.Equal(t, "failed", first.Status)
+			assert.Equal(t, &JunitFailure{Message: "Step a failing step: step failed"}, first.Failure)
+			assert.Empty(t, first.Error)
+			assert.Equal(t, []JunitSkipped{{Message: "Step a passing step"}}, first.Skipped)
 
-	// In stop on failure run, second test case should be skipped
-	if stopResult.TestSuites[0].TestCases[1].Status != "skipped" {
-		t.Errorf("In stop on failure run, second test case should be skipped, but got %s",
-			stopResult.TestSuites[0].TestCases[1].Status)
+			second := suite.TestCases[1]
+			assert.Equal(t, tt.secondStatus, second.Status)
+			assert.Nil(t, second.Failure)
+			assert.Empty(t, second.Error)
+			assert.Empty(t, second.Skipped)
+
+			assert.Equal(t, 2, suite.Tests)
+			assert.Equal(t, 1, suite.Failures)
+			assert.Zero(t, suite.Errors)
+			assert.Equal(t, tt.skipped, suite.Skipped)
+			assert.Equal(t, 2, root.Tests)
+			assert.Equal(t, 1, root.Failures)
+			assert.Zero(t, root.Errors)
+			assert.Equal(t, tt.skipped, root.Skipped)
+		})
 	}
 }
 
@@ -118,12 +146,13 @@ type JunitTestSuite struct {
 }
 
 type JunitTestCase struct {
-	XMLName xml.Name      `xml:"testcase"`
-	Name    string        `xml:"name,attr"`
-	Status  string        `xml:"status,attr"`
-	Time    string        `xml:"time,attr"`
-	Failure *JunitFailure `xml:"failure,omitempty"`
-	Error   []*JunitError `xml:"error,omitempty"`
+	XMLName xml.Name       `xml:"testcase"`
+	Name    string         `xml:"name,attr"`
+	Status  string         `xml:"status,attr"`
+	Time    string         `xml:"time,attr"`
+	Failure *JunitFailure  `xml:"failure,omitempty"`
+	Error   []*JunitError  `xml:"error,omitempty"`
+	Skipped []JunitSkipped `xml:"skipped"`
 }
 
 type JunitFailure struct {
@@ -135,4 +164,9 @@ type JunitError struct {
 	XMLName xml.Name `xml:"error,omitempty"`
 	Message string   `xml:"message,attr"`
 	Type    string   `xml:"type,attr"`
+}
+
+type JunitSkipped struct {
+	Message string  `xml:"message,attr"`
+	Type    *string `xml:"type,attr"`
 }

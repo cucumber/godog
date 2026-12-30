@@ -14,7 +14,7 @@
   <testsuite name="Stop on first failure" tests="2" skipped="0" failures="1" errors="0" time="0">
     <testcase name="First scenario - should run and fail" status="failed" time="0">
       <failure message="Step a failing step: step failed"></failure>
-      <error message="Step a passing step" type="skipped"></error>
+      <skipped message="Step a passing step"></skipped>
     </testcase>
     <testcase name="Second scenario - should be skipped" status="passed" time="0"></testcase>
   </testsuite>
